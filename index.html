@@ -43,6 +43,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.45 -apple-system,sys
   const to = document.getElementById('to'), go = document.getElementById('go'), cp = document.getElementById('cp');
   const pre = document.getElementById('body'), hint = document.getElementById('hint');
   let body = '', sent = false, timer = 0;
+  const hintText = hint.textContent, goText = go.textContent;
   // Each SMS from the panel arrives as a new address; when the browser reuses this open page and only the
   // part after # changes, there is no reload, so the page also reacts to hashchange.
   function run() {
@@ -57,6 +58,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.45 -apple-system,sys
     const nice = n.length === 11 && n.startsWith('48') ? '+48 ' + n.slice(2).replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : '+' + n;
     const url = 'sms:+' + n + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body);
     to.textContent = 'Do: ' + nice;
+    hint.textContent = hintText;
+    go.textContent = goText;
     go.href = url;
     go.hidden = hint.hidden = false;
     pre.textContent = body;
@@ -73,8 +76,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.45 -apple-system,sys
   addEventListener('hashchange', run);
   addEventListener('pageshow', (e) => { if (e.persisted) run(); });
   go.addEventListener('click', () => { sent = true; });
-  // After Messages has opened, try to close this page so it does not stay open; browsers that do not allow it ignore this.
-  document.addEventListener('visibilitychange', () => { if (document.hidden && sent) setTimeout(() => { try { window.close(); } catch (e) {} }, 300); });
+  // After Messages has opened, close this page so it does not stay open. Try at once when the page goes to the
+  // background (timers stop there), and again on return; a browser that does not allow closing ignores it, and
+  // then the page says the message was handed over.
+  const tryClose = () => { try { window.close(); } catch (e) {} };
+  function done() {
+    to.textContent = 'Wiadomość przekazana do aplikacji Wiadomości.';
+    hint.textContent = 'Możesz zamknąć tę kartę i wrócić do aplikacji Claude.';
+    go.textContent = 'Otwórz Wiadomości ponownie';
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!sent) return;
+    tryClose();
+    if (!document.hidden) setTimeout(() => { if (!document.hidden) done(); }, 400);
+  });
+  addEventListener('pagehide', () => { if (sent) tryClose(); });
   cp.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(body); cp.textContent = 'Skopiowano'; }
     catch (e) {

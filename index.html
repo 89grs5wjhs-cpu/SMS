@@ -34,33 +34,49 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.45 -apple-system,sys
   <p class="to" id="to">Otwieram Wiadomości…</p>
   <a class="btn pri" id="go" href="#">Otwórz Wiadomości</a>
   <button class="btn sec" id="cp" type="button">Kopiuj treść</button>
-  <p class="hint" id="hint">Jeśli Wiadomości nie otworzyły się same, stuknij „Otwórz Wiadomości”. Po wysłaniu wróć do panelu i stuknij „Oznacz jako wysłane”.</p>
+  <p class="hint" id="hint">Jeśli Wiadomości nie otworzyły się same, stuknij „Otwórz Wiadomości”. Po wysłaniu wróć do aplikacji Claude — panel oznaczył już wiadomość jako wysłaną.</p>
   <pre id="body" hidden></pre>
 </main>
 <script>
 {
-  const q = new URLSearchParams(location.hash.slice(1));
-  const n = (q.get('n') || '').replace(/\D/g, '');
-  const b = q.get('b') || '';
-  try { history.replaceState(null, '', location.pathname); } catch (e) {}
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const to = document.getElementById('to'), go = document.getElementById('go'), cp = document.getElementById('cp');
   const pre = document.getElementById('body'), hint = document.getElementById('hint');
-  const nice = n.length === 11 && n.startsWith('48') ? '+48 ' + n.slice(2).replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : '+' + n;
-  if (n.length < 9) {
-    to.textContent = 'Brak numeru — otwórz tę stronę przyciskiem SMS w panelu zaleceń.';
-    go.hidden = cp.hidden = hint.hidden = true;
-  } else {
-    const url = 'sms:+' + n + (ios ? '&' : '?') + 'body=' + encodeURIComponent(b);
+  let body = '', sent = false, timer = 0;
+  // Each SMS from the panel arrives as a new address; when the browser reuses this open page and only the
+  // part after # changes, there is no reload, so the page also reacts to hashchange.
+  function run() {
+    if (!location.hash || location.hash.length < 2) return false;
+    const q = new URLSearchParams(location.hash.slice(1));
+    const n = (q.get('n') || '').replace(/\D/g, '');
+    body = q.get('b') || '';
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    clearTimeout(timer);
+    cp.textContent = 'Kopiuj treść';
+    if (n.length < 9) { empty(); return true; }
+    const nice = n.length === 11 && n.startsWith('48') ? '+48 ' + n.slice(2).replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : '+' + n;
+    const url = 'sms:+' + n + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body);
     to.textContent = 'Do: ' + nice;
     go.href = url;
-    pre.textContent = b;
-    pre.hidden = !b;
-    cp.hidden = !b;
-    setTimeout(() => { location.href = url; }, 250);
+    go.hidden = hint.hidden = false;
+    pre.textContent = body;
+    pre.hidden = cp.hidden = !body;
+    sent = false;
+    timer = setTimeout(() => { sent = true; location.href = url; }, 250);
+    return true;
   }
+  function empty() {
+    to.textContent = 'Brak numeru — otwórz tę stronę przyciskiem SMS w panelu zaleceń.';
+    go.hidden = cp.hidden = hint.hidden = pre.hidden = true;
+  }
+  if (!run()) empty();
+  addEventListener('hashchange', run);
+  addEventListener('pageshow', (e) => { if (e.persisted) run(); });
+  go.addEventListener('click', () => { sent = true; });
+  // After Messages has opened, try to close this page so it does not stay open; browsers that do not allow it ignore this.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && sent) setTimeout(() => { try { window.close(); } catch (e) {} }, 300); });
   cp.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b); cp.textContent = 'Skopiowano'; }
+    try { await navigator.clipboard.writeText(body); cp.textContent = 'Skopiowano'; }
     catch (e) {
       const r = document.createRange(); r.selectNodeContents(pre);
       const s = getSelection(); s.removeAllRanges(); s.addRange(r);
